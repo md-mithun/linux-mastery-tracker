@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linux Mastery Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f8;--card:#fff;--ink:#14213d;--blue:#2563c9;--ok:#177a50;--line:#cdd7e8;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a30;--card:#18243f;--ink:#e6ecf7;--blue:#7aa9ff;--ok:#5fd09b;--line:#2c3b5e;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Hind Siliguri',sans-serif}
+main{max-width:760px;margin:auto;padding:20px 16px 60px}
+h1,code,.mono{font-family:'IBM Plex Mono',monospace}
+h1{font-size:1.4rem;margin:0 0 8px}h2{font-size:1.15rem;margin:28px 0 8px;color:var(--blue)}
+input,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+input:not([type=checkbox]),textarea{width:100%;margin:4px 0}
+button{cursor:pointer;margin:4px 4px 4px 0}button.main{background:var(--blue);color:var(--card)}
+details{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:6px;margin:8px 0;padding:10px 14px}
+details.done{border-left-color:var(--ok)}details.going{border-left-color:var(--blue)}
+summary{cursor:pointer;font-weight:600}summary span{float:right;font-weight:400}
+label{display:flex;gap:10px;padding:3px 0}input[type=checkbox]{accent-color:var(--ok);width:18px;flex:none}
+code{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;margin:2px;font-size:.85rem}
+#bar{font-size:clamp(.8rem,3.6vw,1.1rem);color:var(--ok);white-space:nowrap}
+a{color:var(--blue)}[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>~/linux-mastery $</h1>
+<section id="auth">
+  <p>Login করো, তোমার progress আর notes সব device-এ থাকবে।</p>
+  <input id="email" type="email" placeholder="Email" autocomplete="email">
+  <input id="pass" type="password" placeholder="Password (কমপক্ষে ৬ অক্ষর)">
+  <button class="main" id="login">Login</button><button id="signup">নতুন account</button>
+  <button id="google">Google দিয়ে login</button><button id="reset">Password ভুলে গেছি</button>
+</section>
+<p id="msg" role="status"></p>
+<section id="app" hidden>
+  <p><span id="who"></span> <button id="logout">Logout</button></p>
+  <div id="bar" class="mono"></div>
+  <p id="stats"></p>
+  <button class="main" id="next"></button>
+  <div id="list"></div>
+</section>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signInWithPopup,GoogleAuthProvider,sendPasswordResetEmail,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,setDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// Firebase Console > Project settings > Your apps থেকে এখানে বসাও
+  const firebaseConfig = {
+    apiKey: "AIzaSyBp2TP9bqY80br1MnklUfOX-W4pf6VOos4",
+    authDomain: "linux-tracker.firebaseapp.com",
+    projectId: "linux-tracker",
+    storageBucket: "linux-tracker.firebasestorage.app",
+    messagingSenderId: "879359428712",
+    appId: "1:879359428712:web:897d05e92f09eb2f7813dd",
+    measurementId: "G-6JZT25796T"
+  };
+
+// [title, theory (lessons), commands, practice, lab]
+const M=[
+["Introduction to Linux","What is Linux?|Linux Kernel vs Operating System|Linux Distributions|Linux Architecture|Open Source|Kali Linux Architecture|Terminal vs Console|Shell vs Terminal|Zsh vs Bash","uname -a|hostname|whoami|id|pwd|date|cal|uptime|history","Identify your Linux distribution|Find kernel version|Identify current user|Check system uptime|Explore Zsh configuration","Linux System Exploration"],
+["Linux Filesystem Hierarchy","Root directory /|Home directory /home|Root user's home /root|/etc, /var, /usr, /tmp|/bin, /sbin, /lib|/dev, /proc, /sys|Filesystem Hierarchy Standard|Absolute vs Relative path|Hidden files|Symbolic links","pwd|ls|cd|tree|realpath|readlink|stat|file","Explore root directory|Navigate different directories|Find configuration files|Identify symbolic links","Explore Linux Filesystem"],
+["Linux Shell & Zsh","What is a Shell?|Zsh architecture|Shell prompt|Command structure|Command execution|Command history|Tab completion|Aliases|Environment variables|Zsh configuration (.zshrc)|Shell builtins vs external commands|Quoting and escaping","echo|type|which|command|alias|unalias|env|printenv|set|source","Create custom aliases|Modify Zsh prompt|Use command history|Create a simple .zshrc configuration","Customize Your Zsh Environment"],
+["Linux File Types & Paths","Regular files|Directories|Character devices|Block devices|Symbolic links|Hard links|FIFO / Named pipes|Socket files|Inodes|File extensions vs file types|Path expansion|Wildcards and Globbing","ls -l|file|stat|find|locate|ln|readlink","Identify file types|Create hard and soft links|Explore inode numbers|Use *, ?, and [] wildcards","File Type & Link Exploration"],
+["File & Directory Management","Create, copy, move, rename, delete|Recursive operations|Hidden files|Interactive operations|File path handling|Safe deletion","mkdir|touch|cp|mv|rm|rmdir|install","Build directory structures|Copy multiple files|Rename directories|Delete selected files|Use -i, -r, -v","Personal File Manager Structure"],
+["File Viewing & Editing","Standard input/output|Text files|Reading large files|Text editors|Nano vs Vim|File encoding|Basic configuration editing","cat|tac|less|more|head|tail|nl|wc|nano|vim","Read large files using less|Display selected lines|Edit configuration files|Monitor log files using tail -f","Linux Notes & Log Explorer"],
+["Permissions & Ownership","Linux permission model|User, Group, Others|Read, Write, Execute|Numeric permissions|Symbolic permissions|File ownership|Directory permissions|SUID, SGID, Sticky Bit|umask|ACL basics","chmod|chown|chgrp|umask|getfacl|setfacl","Change file permissions|Change file ownership|Configure shared directories|Understand 755, 644, 700, 600","Multi-user Permission Management"],
+["Users & Groups","Root user|Normal users|System users|Groups|UID and GID|User management files|/etc/passwd|/etc/shadow|/etc/group|sudoers|Authentication basics","whoami|id|who|groups|getent|useradd|usermod|userdel|groupadd|passwd|sudo","Create users|Create groups|Add users to groups|Configure limited sudo access|Inspect user information","Linux Multi-user Environment"],
+["Process Management","What is a Process?|PID and PPID|Foreground vs Background|Process States|Signals|Daemons|Job Control|Process Priority|CPU and Memory Usage","ps|top|htop|pgrep|pkill|kill|jobs|bg|fg|nice|renice|free","Identify running processes|Start background processes|Stop processes safely|Monitor system resource usage","Linux Process Monitor"],
+["Package Management","What is a Package?|Package Manager|APT architecture|Debian packages|Repository|Dependencies|Package installation/removal|Package updates|Package verification|dpkg vs apt","apt update|apt upgrade|apt install|apt remove|apt purge|apt search|apt show|apt list|dpkg -l|dpkg -S","Install software|Update Kali Linux|Search packages|Inspect installed packages|Resolve dependency problems","Linux Software Management"],
+["Services & System Boot","What is a Service?|Daemon|systemd|Service states|Boot process|Targets and runlevels|Enable vs Start|Service dependencies|System logs","systemctl|service|journalctl|dmesg|systemd-analyze","Check running services|Start and stop services|Enable a service at boot|Inspect service logs|Troubleshoot failed services","Linux Service Administration"],
+["Disk & Storage Management","HDD vs SSD|Partitions|Filesystems|Mount and Unmount|Swap|Disk usage|Inodes|/etc/fstab|LVM basics|Disk health basics","lsblk|blkid|df|du|mount|umount|findmnt|fdisk|parted","Explore disk partitions|Check disk usage|Understand mount points|Create a filesystem inside a disposable virtual disk|Inspect swap","Virtual Disk & Filesystem Management"],
+["Linux Networking","Network Interface|MAC Address|IPv4 and IPv6|Public vs Private IP|Subnet Mask|Default Gateway|DNS|DHCP|ARP|TCP vs UDP|Ports|Routing Table|Loopback|Network Configuration|Firewall fundamentals","ip|ping|ss|ip route|ip neigh|hostname|hostnamectl|curl|wget|traceroute|tracepath|dig|nslookup|resolvectl","Find your IP and MAC address|Inspect routing table|Test connectivity|Investigate DNS resolution|Identify listening ports|Inspect network connections","Network Troubleshooting Lab"],
+["Redirection, Pipes & Shell Scripting","stdin, stdout, stderr|Output redirection|Input redirection|Append operator|Pipes|Command chaining|Exit status|Variables|Conditions|Loops|Functions|Arguments|Arrays|Script permissions|Zsh scripting|Error handling",">|>>|<|2>|2>>|&#124;|&&|&#124;&#124;|;|tee|xargs|grep|cut|sort|uniq|tr|sed|awk","Save command output|Combine commands using pipes|Filter log files|Create reusable Zsh scripts|Use loops and conditions","Automated System Information Collector"],
+["Linux Security & Hardening","Linux Security Model|Principle of Least Privilege|Attack Surface|Authentication|SSH Security|Password Security|Firewall|UFW and nftables|AppArmor|SELinux concepts|Fail2ban|Security Updates|Log Monitoring|File Integrity|Backup and Recovery|Linux Hardening","sudo|ssh|ss|ufw|nft|fail2ban-client|journalctl|last|lastlog","Secure SSH configuration|Configure firewall rules|Inspect login history|Review authentication logs|Identify unnecessary services|Apply basic system hardening","Secure Your Kali Linux System"],
+["Linux for Ethical Hacking","Ethical Hacking Methodology|Reconnaissance|Host Discovery|Port Scanning|Service Enumeration|Packet Analysis|Vulnerability Assessment|Network Traffic Analysis|Basic Incident Investigation|Reporting & Documentation|Rules of Engagement","nmap|wireshark|tcpdump|nc|ssh|nikto|lynis","Discover your lab devices|Identify open ports|Identify services and versions|Capture network traffic|Review security findings|Write a vulnerability assessment report","Authorized Network Security Assessment"]];
+const PROJECTS=["Linux System Information Tool (Module 01–09)","Automated Backup System (05–14)","Linux Security Audit Tool (09–15)","Network Reconnaissance Toolkit, নিজের lab-এ (13–16)"];
+const PHASE={0:"Foundation",4:"Core Linux",9:"System Administration",12:"Advanced Linux",14:"Cybersecurity"};
+
+const $=id=>document.getElementById(id);
+const say=t=>$("msg").textContent=t;
+const box=(k,t)=>`<label><input type="checkbox" data-k="${k}"><span>${t}</span></label>`;
+const keys=M.map((m,i)=>[...m[1].split("|").map((_,j)=>`m${i}t${j}`),...m[3].split("|").map((_,j)=>`m${i}p${j}`),`m${i}l`]);
+
+$("list").innerHTML=M.map(([title,th,cmd,pr,lab],i)=>`${PHASE[i]?`<h2>${PHASE[i]}</h2>`:""}
+<details id="m${i}"><summary>${String(i+1).padStart(2,"0")}. ${title} <span></span></summary>
+<h3>Lessons</h3>${th.split("|").map((t,j)=>box(`m${i}t${j}`,t)).join("")}
+<h3>Commands</h3>${cmd.split("|").map(c=>`<code>${c}</code>`).join("")}
+<h3>Practice</h3>${pr.split("|").map((t,j)=>box(`m${i}p${j}`,t)).join("")}
+<h3>Lab</h3>${box(`m${i}l`,lab)}${box(`m${i}r`,"🔁 আবার review দরকার")}
+<textarea rows="4" data-n="${i}" placeholder="তোমার notes"></textarea></details>`).join("")
++`<h2>Projects</h2>${PROJECTS.map((p,i)=>box(`p${i}`,p)).join("")}
+<h2>Resources</h2><p>${[["Linux Journey","https://linuxjourney.com"],["LinuxCommand","https://linuxcommand.org"],["ExplainShell","https://explainshell.com"],["Man Pages","https://man7.org/linux/man-pages/"],["Kali Docs","https://www.kali.org/docs/"],["Bandit","https://overthewire.org/wargames/bandit/"]].map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join(", ")}</p>`;
+
+let S={done:{},notes:{}}, ref=null, stop=null, nextI=0;
+const timers={};
+
+function paint(){
+  document.querySelectorAll("[data-k]").forEach(c=>c.checked=!!S.done[c.dataset.k]);
+  document.querySelectorAll("[data-n]").forEach(t=>{
+    if(t!==document.activeElement&&!timers[t.dataset.n]) t.value=S.notes[t.dataset.n]||"";
+  });
+  let done=0,total=0,full=0;
+  keys.forEach((ks,i)=>{
+    const n=ks.filter(k=>S.done[k]).length, el=$("m"+i);
+    done+=n; total+=ks.length; if(n===ks.length) full++;
+    el.className=n===ks.length?"done":n?"going":"";
+    el.querySelector("summary span").textContent=(S.done[`m${i}r`]?"🔁 ":"")+`${n}/${ks.length}`;
+  });
+  const pct=Math.floor(done/total*100), f=Math.floor(pct/5);
+  $("bar").textContent=`[${"#".repeat(f)}${"-".repeat(20-f)}] ${pct}%`;
+  $("stats").textContent=`${full}/16 module শেষ, ${keys.filter((_,i)=>S.done[`m${i}l`]).length}/16 lab, ${PROJECTS.filter((_,i)=>S.done["p"+i]).length}/4 project`;
+  nextI=keys.findIndex(ks=>ks.some(k=>!S.done[k]));
+  $("next").hidden=nextI<0;
+  if(nextI>=0) $("next").textContent="চালিয়ে যাও: "+M[nextI][0];
+}
+
+async function save(data,target=ref){
+  if(!target) return;
+  say("সেভ হচ্ছে…");
+  try{ await setDoc(target,data,{merge:true}); say("সেভ হয়েছে"); }
+  catch(e){ say("সেভ হয়নি: "+e.code); }
+}
+$("list").addEventListener("change",e=>{
+  const k=e.target.dataset.k, n=e.target.dataset.n;
+  if(timers[n]){ clearTimeout(timers[n]); delete timers[n]; save({notes:{[n]:e.target.value}}); }
+  if(k){ S.done[k]=e.target.checked; paint(); save({done:{[k]:e.target.checked}}); }
+});
+$("list").addEventListener("input",e=>{
+  const i=e.target.dataset.n; if(i===undefined) return;
+  const value=e.target.value, target=ref;
+  S.notes[i]=value; clearTimeout(timers[i]);
+  timers[i]=setTimeout(()=>{ delete timers[i]; save({notes:{[i]:value}},target); },700);
+});
+$("next").onclick=()=>{ const el=$("m"+nextI); el.open=true; el.scrollIntoView({behavior:"smooth"}); };
+
+if(firebaseConfig.apiKey==="YOUR_API_KEY"){
+  say("আগে index.html-এ তোমার firebaseConfig বসাও।");
+}else{
+  const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
+  const errors={"auth/invalid-credential":"Email বা password ভুল।","auth/email-already-in-use":"এই email-এ account আছে, Login করো।","auth/weak-password":"Password কমপক্ষে ৬ অক্ষরের দাও।","auth/invalid-email":"সঠিক email দাও।"};
+  const run=async fn=>{ say("অপেক্ষা করো…"); try{ await fn(); say(""); }catch(e){ say(errors[e.code]||"সমস্যা: "+e.code); } };
+  const creds=()=>[auth,$("email").value.trim(),$("pass").value];
+  $("login").onclick=()=>run(()=>signInWithEmailAndPassword(...creds()));
+  $("signup").onclick=()=>run(()=>createUserWithEmailAndPassword(...creds()));
+  $("google").onclick=()=>run(()=>signInWithPopup(auth,new GoogleAuthProvider()));
+  $("reset").onclick=()=>run(async()=>{ await sendPasswordResetEmail(auth,$("email").value.trim()); alert("Account থাকলে reset email যাবে।"); });
+  $("logout").onclick=()=>signOut(auth);
+  onAuthStateChanged(auth,user=>{
+    stop?.(); stop=null; ref=null; S={done:{},notes:{}};
+    Object.keys(timers).forEach(i=>delete timers[i]);
+    $("auth").hidden=!!user; $("app").hidden=true; $("pass").value="";
+    paint(); say("");
+    if(!user) return;
+    $("who").textContent=user.email;
+    ref=doc(db,"users",user.uid);
+    say("Data আনছি…");
+    stop=onSnapshot(ref,snap=>{
+      const d=snap.data()||{};
+      S={done:d.done||{},notes:{...(d.notes||{})}};
+      if($("app").hidden){ $("app").hidden=false; say(""); }
+      paint();
+    },e=>say("Data আনা যায়নি: "+e.code));
+  });
+}
+</script>
+</body>
+</html>
